@@ -215,7 +215,7 @@ async function loadPhotos(){
       <figcaption>
         <strong>${escapeHtml(guestName)}</strong><br>
         ${new Date(p.created_at).toLocaleString()}
-        <br><button type="button" class="btn secondary photo-download">Download 54 × 86 mm PDF</button>
+        <br><button type="button" class="btn secondary photo-download">Download 54 × 86 mm PNG</button>
         <span class="photo-download-status" role="status"></span>
       </figcaption>`;
 
@@ -229,17 +229,17 @@ async function loadPhotos(){
 
 async function downloadPhoto(photo,guestName,button,feedback){
   button.disabled=true;
-  feedback.textContent="Preparing PDF…";
+  feedback.textContent="Preparing PNG…";
   try{
     const {data,error}=await sb.storage.from("wedding-photos").download(photo.storage_path);
     if(error)throw error;
 
-    const pdfBytes=await createPhotoPdf(data);
-    const url=URL.createObjectURL(new Blob([pdfBytes],{type:"application/pdf"}));
+    const png=await createPhotoPng(data);
+    const url=URL.createObjectURL(png);
     const link=document.createElement("a");
     const fileName=guestName.replace(/[<>:"/\\|?*]/g,"-");
     link.href=url;
-    link.download=`${fileName} - ${photo.id.slice(0,8)} - 54x86mm.pdf`;
+    link.download=`${fileName} - ${photo.id.slice(0,8)} - 54x86mm.png`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -252,43 +252,73 @@ async function downloadPhoto(photo,guestName,button,feedback){
   }
 }
 
-async function createPhotoPdf(photo){
-  const {PDFDocument,PrintScaling,StandardFonts,rgb}=PDFLib;
-  const pdf=await PDFDocument.create();
-  const pointsPerMillimeter=72/25.4;
-  const page=pdf.addPage([54*pointsPerMillimeter,86*pointsPerMillimeter]);
-  pdf.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
+async function createPhotoPng(photo){
+  const pixelsPerMillimeter=12;
+  const canvas=document.createElement("canvas");
+  canvas.width=54*pixelsPerMillimeter;
+  canvas.height=86*pixelsPerMillimeter;
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#fff";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
 
-  let image;
-  if(photo.type==="image/png"){
-    image=await pdf.embedPng(await photo.arrayBuffer());
-  }else{
-    const bitmap=await createImageBitmap(photo);
-    const canvas=document.createElement("canvas");
-    canvas.width=bitmap.width;
-    canvas.height=bitmap.height;
-    canvas.getContext("2d").drawImage(bitmap,0,0);
+  const frameMargin=3*pixelsPerMillimeter;
+  const footerHeight=17*pixelsPerMillimeter;
+  const bitmap=await createImageBitmap(photo);
+  try{
+    const scale=Math.min(
+      (canvas.width-2*frameMargin)/bitmap.width,
+      (canvas.height-frameMargin-footerHeight)/bitmap.height
+    );
+    const width=bitmap.width*scale;
+    const height=bitmap.height*scale;
+    ctx.imageSmoothingQuality="high";
+    ctx.drawImage(bitmap,(canvas.width-width)/2,frameMargin,width,height);
+  }finally{
     bitmap.close();
-    image=await pdf.embedPng(canvas.toDataURL("image/png"));
   }
 
-  const {width:pageWidth,height:pageHeight}=page.getSize();
-  const frameMargin=3*pointsPerMillimeter;
-  const footerHeight=17*pointsPerMillimeter;
-  const {width,height}=image.scaleToFit(pageWidth-2*frameMargin,pageHeight-frameMargin-footerHeight);
-  page.drawImage(image,{x:(pageWidth-width)/2,y:pageHeight-frameMargin-height,width,height});
+  ctx.font='italic 42px "Times New Roman", serif';
+  ctx.fillStyle="#29302b";
+  ctx.textAlign="center";
+  ctx.textBaseline="middle";
+  ctx.fillText("#adecember2remember",canvas.width/2,canvas.height-footerHeight/2);
 
-  const hashtag="#adecember2remember";
-  const font=await pdf.embedFont(StandardFonts.TimesRomanItalic);
-  const size=10;
-  page.drawText(hashtag,{
-    x:(pageWidth-font.widthOfTextAtSize(hashtag,size))/2,
-    y:(footerHeight-font.heightAtSize(size))/2,
-    font,
-    size,
-    color:rgb(0.16,0.19,0.17)
-  });
-  return pdf.save();
+  const png=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+  if(!png)throw new Error("Could not encode the photo as a PNG.");
+  return setPngPrintDensity(png,pixelsPerMillimeter*1000);
+}
+
+async function setPngPrintDensity(png,pixelsPerMeter){
+  const physicalDimensions=0x70485973; // pHYs
+  const imageData=0x49444154; // IDAT
+  const chunk=new DataView(new ArrayBuffer(21));
+  chunk.setUint32(0,9);
+  chunk.setUint32(4,physicalDimensions);
+  chunk.setUint32(8,pixelsPerMeter);
+  chunk.setUint32(12,pixelsPerMeter);
+  chunk.setUint8(16,1); // The density unit is meters.
+
+  // PNG checksums cover the chunk type and data, excluding the length.
+  let crc=0xffffffff;
+  for(const byte of new Uint8Array(chunk.buffer,4,13)){
+    crc^=byte;
+    for(let bit=0;bit<8;bit+=1){
+      crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+    }
+  }
+  chunk.setUint32(17,~crc);
+
+  const source=new DataView(await png.arrayBuffer());
+  for(let offset=8;offset+12<=source.byteLength;){
+    const next=offset+12+source.getUint32(offset);
+    const type=source.getUint32(offset+4);
+    if(type===physicalDimensions||type===imageData){
+      const tail=type===physicalDimensions?next:offset;
+      return new Blob([png.slice(0,offset),chunk.buffer,png.slice(tail)],{type:"image/png"});
+    }
+    offset=next;
+  }
+  throw new Error("The PNG is missing its image data.");
 }
 
 function escapeHtml(s){
