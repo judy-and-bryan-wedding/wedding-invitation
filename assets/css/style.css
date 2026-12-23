@@ -476,6 +476,10 @@
 
 .admin-guest-grid{display:grid;grid-template-columns:2fr 1.2fr .7fr .7fr auto;gap:8px}
 .admin-guest-grid input{width:100%;min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:white;font:400 12px Montserrat,sans-serif}
+#allPhotos figcaption{font-size:13px;line-height:1.35}
+#allPhotos figcaption strong{font-size:14px}
+#allPhotos .photo-download{min-height:40px;margin-top:8px;padding-inline:12px}
+#allPhotos .photo-download-status{display:block;color:var(--muted);font-size:12px}
 
 @media(max-width:780px){
   .section{min-height:auto!important;padding:62px 0 30px!important}

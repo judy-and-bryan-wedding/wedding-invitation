@@ -28,6 +28,7 @@ tableInput.addEventListener("input",updateSeatLimit);
 updateSeatLimit();
 
 let sb=null;
+let photoLoadVersion=0;
 
 if(!ready){
   authStatus.textContent="Supabase is not configured for this site.";
@@ -53,6 +54,7 @@ document.getElementById("adminSignOut").addEventListener("click",()=>sb?.auth.si
 
 async function showAdminIfAuthorized(session){
   if(!session){
+    photoLoadVersion+=1;
     loginCard.hidden=false;
     workspace.hidden=true;
     return;
@@ -179,40 +181,101 @@ function formatRsvpStatus(value){
 
 async function loadPhotos(){
   if(!sb)return;
+  const version=++photoLoadVersion;
 
   const {data,error}=await sb
     .from("guest_photos")
     .select("id,storage_path,created_at,filter_name,guests(name)")
     .order("created_at",{ascending:false});
 
+  if(version!==photoLoadVersion)return;
   if(error){
     status.textContent=error.message;
     return;
   }
 
   const box=document.getElementById("allPhotos");
-  box.innerHTML="";
 
   if(!data.length){
     box.innerHTML='<p class="empty">No guest photos yet.</p>';
     return;
   }
 
+  const photos=document.createDocumentFragment();
   for(const p of data){
     const {data:u}=await sb.storage
       .from("wedding-photos")
       .createSignedUrl(p.storage_path,3600);
+    if(version!==photoLoadVersion)return;
 
+    const guestName=p.guests?.name||"Guest";
     const f=document.createElement("figure");
     f.innerHTML=`
       <img src="${u?.signedUrl||""}" alt="">
       <figcaption>
-        <strong>${escapeHtml(p.guests?.name||"Guest")}</strong><br>
+        <strong>${escapeHtml(guestName)}</strong><br>
         ${new Date(p.created_at).toLocaleString()}
+        <br><button type="button" class="btn secondary photo-download">Download 54 × 86 mm PDF</button>
+        <span class="photo-download-status" role="status"></span>
       </figcaption>`;
 
-    box.appendChild(f);
+    const button=f.querySelector(".photo-download");
+    const feedback=f.querySelector(".photo-download-status");
+    button.addEventListener("click",()=>downloadPhoto(p,guestName,button,feedback));
+    photos.appendChild(f);
   }
+  box.replaceChildren(photos);
+}
+
+async function downloadPhoto(photo,guestName,button,feedback){
+  button.disabled=true;
+  feedback.textContent="Preparing PDF…";
+  try{
+    const {data,error}=await sb.storage.from("wedding-photos").download(photo.storage_path);
+    if(error)throw error;
+
+    const pdfBytes=await createPhotoPdf(data);
+    const url=URL.createObjectURL(new Blob([pdfBytes],{type:"application/pdf"}));
+    const link=document.createElement("a");
+    const fileName=guestName.replace(/[<>:"/\\|?*]/g,"-");
+    link.href=url;
+    link.download=`${fileName} - ${photo.id.slice(0,8)} - 54x86mm.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    feedback.textContent="";
+  }catch{
+    feedback.textContent="Could not download this photo. Please try again.";
+  }finally{
+    button.disabled=false;
+  }
+}
+
+async function createPhotoPdf(photo){
+  const {PDFDocument,PrintScaling}=PDFLib;
+  const pdf=await PDFDocument.create();
+  const pointsPerMillimeter=72/25.4;
+  const page=pdf.addPage([54*pointsPerMillimeter,86*pointsPerMillimeter]);
+  pdf.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
+
+  let image;
+  if(photo.type==="image/png"){
+    image=await pdf.embedPng(await photo.arrayBuffer());
+  }else{
+    const bitmap=await createImageBitmap(photo);
+    const canvas=document.createElement("canvas");
+    canvas.width=bitmap.width;
+    canvas.height=bitmap.height;
+    canvas.getContext("2d").drawImage(bitmap,0,0);
+    bitmap.close();
+    image=await pdf.embedPng(canvas.toDataURL("image/png"));
+  }
+
+  const {width:pageWidth,height:pageHeight}=page.getSize();
+  const {width,height}=image.scaleToFit(pageWidth,pageHeight);
+  page.drawImage(image,{x:(pageWidth-width)/2,y:(pageHeight-height)/2,width,height});
+  return pdf.save();
 }
 
 function escapeHtml(s){
