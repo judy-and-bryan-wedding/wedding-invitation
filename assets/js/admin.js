@@ -9,7 +9,9 @@ const ready =
 const status=document.getElementById("adminStatus");
 const authStatus=document.getElementById("adminAuthStatus");
 const loginCard=document.getElementById("adminLogin");
+const loginFields=document.getElementById("adminLoginFields");
 const loginEmail=document.getElementById("adminEmail");
+const resetVerification=document.getElementById("adminResetVerification");
 const passwordSetup=document.getElementById("adminPasswordSetup");
 const passwordStatus=document.getElementById("adminPasswordStatus");
 const workspace=document.getElementById("adminWorkspace");
@@ -37,8 +39,16 @@ const photoDownloadUrls=new Set();
 
 const authLink=new URLSearchParams(window.location.hash.slice(1));
 let settingPassword=authLink.has("access_token")&&["invite","recovery"].includes(authLink.get("type"));
-if(authLink.has("error_code")){
-  authStatus.textContent="This email link is invalid or has expired. Request a new password reset link.";
+let recoveryToken=authLink.get("type")==="recovery"?authLink.get("token_hash"):null;
+const expiredLinkMessage="This email link is invalid or has expired. Request a new reset link and open only the newest email.";
+if(recoveryToken){
+  const cleanUrl=new URL(window.location.href);
+  cleanUrl.hash="";
+  window.history.replaceState(null,"",cleanUrl);
+  loginFields.hidden=true;
+  resetVerification.hidden=false;
+}else if(authLink.has("error_code")){
+  authStatus.textContent=expiredLinkMessage;
 }
 
 if(!ready){
@@ -82,11 +92,39 @@ resetPasswordButton.addEventListener("click",async()=>{
     const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo});
     authStatus.textContent=error
       ? error.message
-      : "If the address has an account, a reset link will be sent. Check your inbox and spam folder.";
+      : "If the address has an account, a reset link will be sent. Check your inbox and spam folder and open only the newest email.";
   }catch{
     authStatus.textContent="Couldn't request a reset link. Please try again.";
   }finally{
     resetPasswordButton.disabled=false;
+  }
+});
+
+const verifyResetButton=document.getElementById("adminVerifyReset");
+verifyResetButton.addEventListener("click",async()=>{
+  if(!sb||!recoveryToken||verifyResetButton.disabled)return;
+  verifyResetButton.disabled=true;
+  authStatus.textContent="Checking the reset link…";
+  try{
+    const {data,error}=await sb.auth.verifyOtp({type:"recovery",token_hash:recoveryToken});
+    if(error&&error.code!=="otp_expired"){
+      authStatus.textContent=error.message;
+      return;
+    }
+
+    recoveryToken=null;
+    resetVerification.hidden=true;
+    loginFields.hidden=false;
+    if(!data?.session){
+      authStatus.textContent=expiredLinkMessage;
+      return;
+    }
+    settingPassword=true;
+    await showAdminIfAuthorized(data.session);
+  }catch{
+    authStatus.textContent="Couldn't check the reset link. Please try again.";
+  }finally{
+    verifyResetButton.disabled=false;
   }
 });
 
@@ -124,6 +162,7 @@ document.getElementById("adminSignOut").addEventListener("click",()=>sb?.auth.si
 
 async function showAdminIfAuthorized(session){
   const version=++authVersion;
+  if(recoveryToken)return;
   if(!session){
     photoLoadVersion+=1;
     releasePhotoDownloads();
@@ -132,7 +171,7 @@ async function showAdminIfAuthorized(session){
     workspace.hidden=true;
     if(settingPassword){
       settingPassword=false;
-      authStatus.textContent="This email link is invalid or has expired. Request a new password reset link.";
+      authStatus.textContent=expiredLinkMessage;
     }
     return;
   }

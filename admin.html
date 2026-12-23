@@ -16,15 +16,22 @@
   </div>
 
   <div id="adminLogin" class="card" style="max-width:520px;margin:0 auto 20px">
-    <h3 style="font-family:'Cormorant Garamond',serif;font-size:32px;margin-top:0">Couple sign in</h3>
-    <label style="display:block;margin-bottom:12px">Email
-      <input id="adminEmail" type="email" autocomplete="username" style="display:block;width:100%">
-    </label>
-    <label style="display:block;margin-bottom:12px">Password
-      <input id="adminPassword" type="password" autocomplete="current-password" style="display:block;width:100%">
-    </label>
-    <button id="adminSignIn" class="btn primary">Sign in</button>
-    <button id="adminResetPassword" class="btn secondary" type="button">Send password reset link</button>
+    <div id="adminLoginFields">
+      <h3 style="font-family:'Cormorant Garamond',serif;font-size:32px;margin-top:0">Couple sign in</h3>
+      <label style="display:block;margin-bottom:12px">Email
+        <input id="adminEmail" type="email" autocomplete="username" style="display:block;width:100%">
+      </label>
+      <label style="display:block;margin-bottom:12px">Password
+        <input id="adminPassword" type="password" autocomplete="current-password" style="display:block;width:100%">
+      </label>
+      <button id="adminSignIn" class="btn primary">Sign in</button>
+      <button id="adminResetPassword" class="btn secondary" type="button">Send password reset link</button>
+    </div>
+    <div id="adminResetVerification" hidden>
+      <h3 style="font-family:'Cormorant Garamond',serif;font-size:32px;margin-top:0">Reset your admin password</h3>
+      <button id="adminVerifyReset" class="btn primary" type="button">Continue password reset</button>
+      <a class="btn secondary" href="admin.html">Request a new link</a>
+    </div>
     <p id="adminAuthStatus" class="status" role="status"></p>
   </div>
 
@@ -62,6 +69,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="assets/js/config.js"></script>
-<script src="assets/js/admin.js?v=7"></script>
+<script src="assets/js/admin.js?v=8"></script>
 </body>
 </html>

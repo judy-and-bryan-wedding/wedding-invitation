@@ -59,6 +59,16 @@ through Supabase Auth can also set their password from a valid invite link. The
 email's user ID must be in `public.wedding_admins` before either link opens the
 password form.
 
+If reset emails repeatedly report an expired link, open **Authentication >
+Emails > Reset Password** in Supabase and use this template. It opens the
+gallery first and verifies the link when you select **Continue password reset**.
+Save the template and request a fresh email from the gallery.
+
+```html
+<h2>Reset your wedding gallery password</h2>
+<p><a href="https://judy-and-bryan-wedding.github.io/wedding-invitation/admin.html#type=recovery&amp;token_hash={{ .TokenHash }}">Open the password reset page</a></p>
+```
+
 ## Free-plan availability
 
 Supabase Free can pause a project after a week of low database activity. Guest
