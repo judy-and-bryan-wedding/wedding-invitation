@@ -253,7 +253,7 @@ async function downloadPhoto(photo,guestName,button,feedback){
 }
 
 async function createPhotoPdf(photo){
-  const {PDFDocument,PrintScaling}=PDFLib;
+  const {PDFDocument,PrintScaling,StandardFonts,rgb}=PDFLib;
   const pdf=await PDFDocument.create();
   const pointsPerMillimeter=72/25.4;
   const page=pdf.addPage([54*pointsPerMillimeter,86*pointsPerMillimeter]);
@@ -273,8 +273,21 @@ async function createPhotoPdf(photo){
   }
 
   const {width:pageWidth,height:pageHeight}=page.getSize();
-  const {width,height}=image.scaleToFit(pageWidth,pageHeight);
-  page.drawImage(image,{x:(pageWidth-width)/2,y:(pageHeight-height)/2,width,height});
+  const frameMargin=3*pointsPerMillimeter;
+  const footerHeight=17*pointsPerMillimeter;
+  const {width,height}=image.scaleToFit(pageWidth-2*frameMargin,pageHeight-frameMargin-footerHeight);
+  page.drawImage(image,{x:(pageWidth-width)/2,y:pageHeight-frameMargin-height,width,height});
+
+  const hashtag="#adecember2remember";
+  const font=await pdf.embedFont(StandardFonts.TimesRomanItalic);
+  const size=10;
+  page.drawText(hashtag,{
+    x:(pageWidth-font.widthOfTextAtSize(hashtag,size))/2,
+    y:(footerHeight-font.heightAtSize(size))/2,
+    font,
+    size,
+    color:rgb(0.16,0.19,0.17)
+  });
   return pdf.save();
 }
 
