@@ -214,7 +214,7 @@ async function loadPhotos(){
     const guestName=p.guests?.name||"Guest";
     const f=document.createElement("figure");
     f.innerHTML=`
-      <img src="${u?.signedUrl||""}" alt="">
+      <img crossorigin="anonymous" alt="">
       <figcaption>
         <strong>${escapeHtml(guestName)}</strong><br>
         ${new Date(p.created_at).toLocaleString()}
@@ -226,8 +226,16 @@ async function loadPhotos(){
         </span>
       </figcaption>`;
 
+    const preview=f.querySelector("img");
+    if(u?.signedUrl){
+      preview.addEventListener("error",()=>{
+        preview.removeAttribute("crossorigin");
+        preview.src=u.signedUrl;
+      },{once:true});
+      preview.src=u.signedUrl;
+    }
     const button=f.querySelector("button");
-    button.addEventListener("click",()=>preparePhotoDownload(p,guestName,button,f));
+    button.addEventListener("click",()=>preparePhotoDownload(p,guestName,button,f,preview));
     photos.appendChild(f);
   }
   releasePhotoDownloads();
@@ -239,17 +247,18 @@ function releasePhotoDownloads(){
   photoDownloadUrls.clear();
 }
 
-async function preparePhotoDownload(photo,guestName,button,card){
+async function preparePhotoDownload(photo,guestName,button,card,preview){
   const feedback=card.querySelector(".photo-download-status");
   const hadFocus=document.activeElement===button;
   button.disabled=true;
   feedback.textContent="Preparing PNG…";
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),10000);
   try{
-    const {data,error}=await sb.storage.from("wedding-photos").createSignedUrl(photo.storage_path,300);
-    if(error||!data?.signedUrl)throw new Error("Could not load the original photo.");
-
-    const image=await loadPhotoImage(data.signedUrl);
-    const png=await createPhotoPng(image);
+    const timeout=new Promise((_,reject)=>{
+      controller.signal.addEventListener("abort",()=>reject(controller.signal.reason),{once:true});
+    });
+    const png=await Promise.race([preparePhotoPng(photo.storage_path,preview,controller.signal),timeout]);
     if(!button.isConnected||workspace.hidden)return;
 
     const url=URL.createObjectURL(png);
@@ -265,16 +274,34 @@ async function preparePhotoDownload(photo,guestName,button,card){
     if(hadFocus&&document.activeElement===document.body)saveLink.focus();
     feedback.textContent="PNG ready to save.";
   }catch{
-    feedback.textContent="Could not prepare this photo. Please try again.";
+    feedback.textContent=controller.signal.aborted
+      ? "This photo took too long to load. Please try again."
+      : "Could not prepare this photo. Please try again.";
   }finally{
+    clearTimeout(timer);
     button.disabled=false;
+  }
+}
+
+async function preparePhotoPng(storagePath,preview,signal){
+  if(preview.crossOrigin==="anonymous"&&preview.complete&&preview.naturalWidth){
+    return createPhotoPng(preview);
+  }
+
+  const {data,error}=await sb.storage.from("wedding-photos").download(storagePath,{},{signal});
+  if(error||!data)throw new Error("Could not load the original photo.");
+
+  const url=URL.createObjectURL(data);
+  try{
+    return await createPhotoPng(await loadPhotoImage(url));
+  }finally{
+    URL.revokeObjectURL(url);
   }
 }
 
 function loadPhotoImage(url){
   return new Promise((resolve,reject)=>{
     const image=new Image();
-    image.crossOrigin="anonymous";
     image.onload=()=>resolve(image);
     image.onerror=()=>reject(new Error("Could not read the original photo."));
     image.src=url;

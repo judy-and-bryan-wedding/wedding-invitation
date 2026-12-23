@@ -42,7 +42,10 @@ test('overlapping gallery refreshes render one card per uploaded photo', async (
     client,
     document: {
       getElementById: id => id === 'allPhotos' ? gallery : { value: '', addEventListener() {} },
-      createElement: () => ({ querySelector: () => ({ addEventListener() {} }) }),
+      createElement: () => {
+        const preview = { addEventListener() {} };
+        return { preview, querySelector: id => id === 'img' ? preview : { addEventListener() {} } };
+      },
       createDocumentFragment: () => ({
         children: [],
         appendChild(card) { this.children.push(card); }
@@ -58,8 +61,8 @@ test('overlapping gallery refreshes render one card per uploaded photo', async (
   await firstLoad;
 
   assert.equal(cards.length, 2);
-  assert.match(cards[0].innerHTML, /first\.jpg/);
+  assert.equal(cards[0].preview.src, 'https://example.test/first.jpg');
   assert.match(cards[0].innerHTML, /Prepare 54 × 86 mm PNG/);
   assert.match(cards[0].innerHTML, /download>Save PNG/);
-  assert.match(cards[1].innerHTML, /second\.jpg/);
+  assert.equal(cards[1].preview.src, 'https://example.test/second.jpg');
 });
