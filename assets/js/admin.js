@@ -29,6 +29,7 @@ updateSeatLimit();
 
 let sb=null;
 let photoLoadVersion=0;
+const photoDownloadUrls=new Set();
 
 if(!ready){
   authStatus.textContent="Supabase is not configured for this site.";
@@ -55,6 +56,7 @@ document.getElementById("adminSignOut").addEventListener("click",()=>sb?.auth.si
 async function showAdminIfAuthorized(session){
   if(!session){
     photoLoadVersion+=1;
+    releasePhotoDownloads();
     loginCard.hidden=false;
     workspace.hidden=true;
     return;
@@ -197,6 +199,7 @@ async function loadPhotos(){
   const box=document.getElementById("allPhotos");
 
   if(!data.length){
+    releasePhotoDownloads();
     box.innerHTML='<p class="empty">No guest photos yet.</p>';
     return;
   }
@@ -215,44 +218,70 @@ async function loadPhotos(){
       <figcaption>
         <strong>${escapeHtml(guestName)}</strong><br>
         ${new Date(p.created_at).toLocaleString()}
-        <br><button type="button" class="btn secondary photo-download">Download 54 × 86 mm PNG</button>
+        <br><button type="button" class="btn secondary photo-download">Prepare 54 × 86 mm PNG</button>
         <span class="photo-download-status" role="status"></span>
+        <span class="photo-download-links" hidden>
+          <a class="btn secondary photo-download" download>Save PNG</a>
+          <a class="btn secondary photo-download" target="_blank" rel="noopener">Open PNG</a>
+        </span>
       </figcaption>`;
 
-    const button=f.querySelector(".photo-download");
-    const feedback=f.querySelector(".photo-download-status");
-    button.addEventListener("click",()=>downloadPhoto(p,guestName,button,feedback));
+    const button=f.querySelector("button");
+    button.addEventListener("click",()=>preparePhotoDownload(p,guestName,button,f));
     photos.appendChild(f);
   }
+  releasePhotoDownloads();
   box.replaceChildren(photos);
 }
 
-async function downloadPhoto(photo,guestName,button,feedback){
+function releasePhotoDownloads(){
+  for(const url of photoDownloadUrls)URL.revokeObjectURL(url);
+  photoDownloadUrls.clear();
+}
+
+async function preparePhotoDownload(photo,guestName,button,card){
+  const feedback=card.querySelector(".photo-download-status");
+  const hadFocus=document.activeElement===button;
   button.disabled=true;
   feedback.textContent="Preparing PNG…";
   try{
-    const {data,error}=await sb.storage.from("wedding-photos").download(photo.storage_path);
-    if(error)throw error;
+    const {data,error}=await sb.storage.from("wedding-photos").createSignedUrl(photo.storage_path,300);
+    if(error||!data?.signedUrl)throw new Error("Could not load the original photo.");
 
-    const png=await createPhotoPng(data);
+    const image=await loadPhotoImage(data.signedUrl);
+    const png=await createPhotoPng(image);
+    if(!button.isConnected||workspace.hidden)return;
+
     const url=URL.createObjectURL(png);
-    const link=document.createElement("a");
+    photoDownloadUrls.add(url);
+    const links=card.querySelector(".photo-download-links");
+    const saveLink=links.querySelector("[download]");
     const fileName=guestName.replace(/[<>:"/\\|?*]/g,"-");
-    link.href=url;
-    link.download=`${fileName} - ${photo.id.slice(0,8)} - 54x86mm.png`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),60000);
-    feedback.textContent="";
+    saveLink.href=url;
+    saveLink.download=`${fileName} - ${photo.id.slice(0,8)} - 54x86mm.png`;
+    links.querySelector('[target="_blank"]').href=url;
+    links.hidden=false;
+    button.classList.add("hidden");
+    if(hadFocus&&document.activeElement===document.body)saveLink.focus();
+    feedback.textContent="PNG ready to save.";
   }catch{
-    feedback.textContent="Could not download this photo. Please try again.";
+    feedback.textContent="Could not prepare this photo. Please try again.";
   }finally{
     button.disabled=false;
   }
 }
 
-async function createPhotoPng(photo){
+function loadPhotoImage(url){
+  return new Promise((resolve,reject)=>{
+    const image=new Image();
+    image.crossOrigin="anonymous";
+    image.onload=()=>resolve(image);
+    image.onerror=()=>reject(new Error("Could not read the original photo."));
+    image.src=url;
+  });
+}
+
+async function createPhotoPng(image){
   const pixelsPerMillimeter=12;
   const canvas=document.createElement("canvas");
   canvas.width=54*pixelsPerMillimeter;
@@ -263,19 +292,14 @@ async function createPhotoPng(photo){
 
   const frameMargin=3*pixelsPerMillimeter;
   const footerHeight=17*pixelsPerMillimeter;
-  const bitmap=await createImageBitmap(photo);
-  try{
-    const scale=Math.min(
-      (canvas.width-2*frameMargin)/bitmap.width,
-      (canvas.height-frameMargin-footerHeight)/bitmap.height
-    );
-    const width=bitmap.width*scale;
-    const height=bitmap.height*scale;
-    ctx.imageSmoothingQuality="high";
-    ctx.drawImage(bitmap,(canvas.width-width)/2,frameMargin,width,height);
-  }finally{
-    bitmap.close();
-  }
+  const scale=Math.min(
+    (canvas.width-2*frameMargin)/image.naturalWidth,
+    (canvas.height-frameMargin-footerHeight)/image.naturalHeight
+  );
+  const width=image.naturalWidth*scale;
+  const height=image.naturalHeight*scale;
+  ctx.imageSmoothingQuality="high";
+  ctx.drawImage(image,(canvas.width-width)/2,frameMargin,width,height);
 
   ctx.font='italic 42px "Times New Roman", serif';
   ctx.fillStyle="#29302b";

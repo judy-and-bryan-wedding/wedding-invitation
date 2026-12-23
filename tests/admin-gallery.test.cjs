@@ -59,6 +59,7 @@ test('overlapping gallery refreshes render one card per uploaded photo', async (
 
   assert.equal(cards.length, 2);
   assert.match(cards[0].innerHTML, /first\.jpg/);
-  assert.match(cards[0].innerHTML, /Download 54 × 86 mm PNG/);
+  assert.match(cards[0].innerHTML, /Prepare 54 × 86 mm PNG/);
+  assert.match(cards[0].innerHTML, /download>Save PNG/);
   assert.match(cards[1].innerHTML, /second\.jpg/);
 });
