@@ -9,6 +9,9 @@ const ready =
 const status=document.getElementById("adminStatus");
 const authStatus=document.getElementById("adminAuthStatus");
 const loginCard=document.getElementById("adminLogin");
+const loginEmail=document.getElementById("adminEmail");
+const passwordSetup=document.getElementById("adminPasswordSetup");
+const passwordStatus=document.getElementById("adminPasswordStatus");
 const workspace=document.getElementById("adminWorkspace");
 const tableInput=document.getElementById("tableInput");
 const seatInput=document.getElementById("seatInput");
@@ -28,16 +31,25 @@ tableInput.addEventListener("input",updateSeatLimit);
 updateSeatLimit();
 
 let sb=null;
+let authVersion=0;
 let photoLoadVersion=0;
 const photoDownloadUrls=new Set();
+
+const authLink=new URLSearchParams(window.location.hash.slice(1));
+let settingPassword=authLink.has("access_token")&&["invite","recovery"].includes(authLink.get("type"));
+if(authLink.has("error_code")){
+  authStatus.textContent="This email link is invalid or has expired. Request a new password reset link.";
+}
 
 if(!ready){
   authStatus.textContent="Supabase is not configured for this site.";
 }else{
   sb=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
-  sb.auth.getSession().then(({data})=>showAdminIfAuthorized(data.session));
-  sb.auth.onAuthStateChange((_event,session)=>{
-    setTimeout(()=>showAdminIfAuthorized(session),0);
+  sb.auth.onAuthStateChange((event,session)=>{
+    if(event==="PASSWORD_RECOVERY")settingPassword=true;
+    if(["INITIAL_SESSION","SIGNED_IN","SIGNED_OUT","PASSWORD_RECOVERY"].includes(event)){
+      setTimeout(()=>showAdminIfAuthorized(session),0);
+    }
   });
 }
 
@@ -45,30 +57,100 @@ document.getElementById("adminSignIn").addEventListener("click",async()=>{
   if(!sb)return;
   authStatus.textContent="Signing in…";
   const {error}=await sb.auth.signInWithPassword({
-    email:document.getElementById("adminEmail").value.trim(),
+    email:loginEmail.value.trim(),
     password:document.getElementById("adminPassword").value
   });
-  if(error)authStatus.textContent=error.message;
+  if(error)authStatus.textContent=error.code==="invalid_credentials"
+    ? "Email or password incorrect. Use the email invited to the admin gallery, or send a password reset link."
+    : error.message;
+});
+
+const resetPasswordButton=document.getElementById("adminResetPassword");
+resetPasswordButton.addEventListener("click",async()=>{
+  if(!sb)return;
+  const email=loginEmail.value.trim();
+  if(!email||!loginEmail.checkValidity()){
+    authStatus.textContent="Enter your admin email address first.";
+    loginEmail.focus();
+    return;
+  }
+
+  resetPasswordButton.disabled=true;
+  authStatus.textContent="Requesting a reset link…";
+  try{
+    const redirectTo=new URL("admin.html",window.location.href).href;
+    const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo});
+    authStatus.textContent=error
+      ? error.message
+      : "If the address has an account, a reset link will be sent. Check your inbox and spam folder.";
+  }catch{
+    authStatus.textContent="Couldn't request a reset link. Please try again.";
+  }finally{
+    resetPasswordButton.disabled=false;
+  }
+});
+
+passwordSetup.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!sb||passwordSetup.hidden||!settingPassword)return;
+  const password=document.getElementById("adminNewPassword").value;
+  if(!password||password!==document.getElementById("adminConfirmPassword").value){
+    passwordStatus.textContent="Enter the same password in both fields.";
+    return;
+  }
+
+  const saveButton=document.getElementById("adminSavePassword");
+  if(saveButton.disabled)return;
+  saveButton.disabled=true;
+  passwordStatus.textContent="Saving password…";
+  try{
+    const {error}=await sb.auth.updateUser({password});
+    if(error){
+      passwordStatus.textContent=error.message;
+      return;
+    }
+    settingPassword=false;
+    passwordSetup.reset();
+    const {data}=await sb.auth.getSession();
+    await showAdminIfAuthorized(data.session);
+  }catch{
+    passwordStatus.textContent="Couldn't save your password. Please try again.";
+  }finally{
+    saveButton.disabled=false;
+  }
 });
 
 document.getElementById("adminSignOut").addEventListener("click",()=>sb?.auth.signOut());
 
 async function showAdminIfAuthorized(session){
+  const version=++authVersion;
   if(!session){
     photoLoadVersion+=1;
     releasePhotoDownloads();
     loginCard.hidden=false;
+    passwordSetup.hidden=true;
     workspace.hidden=true;
+    if(settingPassword){
+      settingPassword=false;
+      authStatus.textContent="This email link is invalid or has expired. Request a new password reset link.";
+    }
     return;
   }
   const {data,error}=await sb.rpc("is_wedding_admin");
+  if(version!==authVersion)return;
   if(error||data!==true){
+    settingPassword=false;
     authStatus.textContent="This account is not authorized for the couple dashboard.";
     await sb.auth.signOut();
     return;
   }
   authStatus.textContent="";
   loginCard.hidden=true;
+  passwordSetup.hidden=!settingPassword;
+  if(settingPassword){
+    workspace.hidden=true;
+    return;
+  }
   workspace.hidden=false;
   await Promise.all([loadGuests(),loadPhotos()]);
 }

@@ -44,6 +44,21 @@ routes guest photo reads/uploads through a token-checked Edge Function. Existing
 photos remain visible to the signed-in couple; the private read policy no
 longer allows anonymous storage access.
 
+## Admin password setup and recovery
+
+In Supabase Authentication > URL Configuration, add the admin gallery URL to
+**Redirect URLs**.
+
+```text
+https://judy-and-bryan-wedding.github.io/wedding-invitation/admin.html
+```
+
+Enter the admin email on the gallery page and select **Send password reset
+link**. Open the email link to set and confirm the password. Accounts invited
+through Supabase Auth can also set their password from a valid invite link. The
+email's user ID must be in `public.wedding_admins` before either link opens the
+password form.
+
 ## Free-plan availability
 
 Supabase Free can pause a project after a week of low database activity. Guest

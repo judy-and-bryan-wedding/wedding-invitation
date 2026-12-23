@@ -40,6 +40,8 @@ test('overlapping gallery refreshes render one card per uploaded photo', async (
   };
   const context = vm.createContext({
     client,
+    URLSearchParams,
+    window: { location: { hash: '' } },
     document: {
       getElementById: id => id === 'allPhotos' ? gallery : { value: '', addEventListener() {} },
       createElement: () => {
@@ -65,4 +67,89 @@ test('overlapping gallery refreshes render one card per uploaded photo', async (
   assert.match(cards[0].innerHTML, /Prepare 54 × 86 mm PNG/);
   assert.match(cards[0].innerHTML, /download>Save PNG/);
   assert.equal(cards[1].preview.src, 'https://example.test/second.jpg');
+});
+
+function createAuthTest({ hash = '', authorized = true } = {}) {
+  const href = 'https://example.test/wedding-invitation/admin.html';
+  const session = { user: { id: 'admin-1' } };
+  const calls = [];
+  const elements = new Map();
+  const getElement = id => {
+    if (!elements.has(id)) elements.set(id, {
+      value: '',
+      hidden: ['adminWorkspace', 'adminPasswordSetup'].includes(id),
+      addEventListener(event, callback) { this[event] = callback; },
+      checkValidity: () => true,
+      reset() {}
+    });
+    return elements.get(id);
+  };
+
+  let notify;
+  let authUpdate;
+  const client = {
+    auth: {
+      onAuthStateChange(callback) { notify = callback; },
+      resetPasswordForEmail: async (email, { redirectTo }) => {
+        calls.push(['reset', email, redirectTo]);
+        return {};
+      },
+      updateUser: async ({ password }) => {
+        calls.push(['update', password]);
+        return {};
+      },
+      getSession: async () => ({ data: { session } }),
+      signOut: async () => { calls.push(['sign out']); }
+    },
+    rpc: async () => ({ data: authorized })
+  };
+  const context = vm.createContext({
+    SUPABASE_URL: 'https://example.test',
+    SUPABASE_ANON_KEY: 'public-key',
+    supabase: { createClient: () => client },
+    URL, URLSearchParams,
+    window: { location: { href, hash } },
+    document: { getElementById: getElement },
+    setTimeout: callback => { authUpdate = callback(); }
+  });
+  vm.runInContext(script, context);
+  vm.runInContext('loadGuests=async()=>{}; loadPhotos=async()=>{};', context);
+  return {
+    href, calls, getElement,
+    async emit(event) {
+      notify(event, session);
+      await authUpdate;
+    }
+  };
+}
+
+test('the gallery sends a recovery link back to the admin page', async () => {
+  const { href, calls, getElement } = createAuthTest();
+  getElement('adminEmail').value = 'admin@example.test';
+  await getElement('adminResetPassword').click();
+  assert.deepEqual(calls, [['reset', 'admin@example.test', href]]);
+  assert.match(getElement('adminAuthStatus').textContent, /If the address has an account/);
+});
+
+test('an invited admin can set a password before the gallery opens', async () => {
+  const { calls, getElement, emit } = createAuthTest({ hash: '#type=invite&access_token=test' });
+  await emit('INITIAL_SESSION');
+  assert.equal(getElement('adminPasswordSetup').hidden, false);
+  assert.equal(getElement('adminWorkspace').hidden, true);
+
+  getElement('adminNewPassword').value = 'example password';
+  getElement('adminConfirmPassword').value = 'example password';
+  await getElement('adminPasswordSetup').submit({ preventDefault() {} });
+  assert.deepEqual(calls, [['update', 'example password']]);
+  assert.equal(getElement('adminPasswordSetup').hidden, true);
+  assert.equal(getElement('adminWorkspace').hidden, false);
+});
+
+test('a recovery session does not grant access without gallery admin membership', async () => {
+  const { calls, getElement, emit } = createAuthTest({ authorized: false });
+  await emit('PASSWORD_RECOVERY');
+  assert.deepEqual(calls, [['sign out']]);
+  assert.equal(getElement('adminPasswordSetup').hidden, true);
+  assert.equal(getElement('adminWorkspace').hidden, true);
+  assert.match(getElement('adminAuthStatus').textContent, /not authorized/);
 });
