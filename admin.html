@@ -5,7 +5,7 @@
 <title>Wedding Admin Gallery</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css?v=2">
+<link rel="stylesheet" href="assets/css/style.css?v=3">
 </head>
 <body>
 <main class="section" style="min-height:100vh">
@@ -49,6 +49,16 @@
 
   <div id="adminWorkspace" hidden>
   <button id="adminSignOut" class="btn secondary" style="margin:0 0 16px">Sign out</button>
+  <details id="adminSeating" class="card admin-seating">
+    <summary>Seating Chart</summary>
+    <p id="adminSeatingStatus" class="status" role="status"></p>
+    <div id="adminSeatingPlan" class="admin-seating-plan" role="region" aria-label="Seating chart" tabindex="0"></div>
+    <div class="admin-seating-actions">
+      <button id="adminPrepareSeatingExcel" class="btn secondary" type="button" disabled>Prepare Excel</button>
+      <a id="adminSaveSeatingExcel" class="btn primary hidden" download="Wedding Seating Chart.xlsx">Save Excel</a>
+      <span id="adminSeatingExportStatus" class="status" role="status"></span>
+    </div>
+  </details>
   <div class="card" style="margin-bottom:20px">
     <h3 style="font-family:'Cormorant Garamond',serif;font-size:32px;margin-top:0">Guest invitations</h3>
     <div class="admin-guest-grid">
@@ -69,6 +79,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="assets/js/config.js"></script>
-<script src="assets/js/admin.js?v=8"></script>
+<script src="assets/js/admin-seating.js?v=1"></script>
+<script src="assets/js/admin.js?v=9"></script>
 </body>
 </html>

@@ -34,6 +34,7 @@ updateSeatLimit();
 
 let sb=null;
 let authVersion=0;
+let guestLoadVersion=0;
 let photoLoadVersion=0;
 const photoDownloadUrls=new Set();
 
@@ -164,7 +165,9 @@ async function showAdminIfAuthorized(session){
   const version=++authVersion;
   if(recoveryToken)return;
   if(!session){
+    guestLoadVersion+=1;
     photoLoadVersion+=1;
+    adminSeating.clear();
     releasePhotoDownloads();
     loginCard.hidden=false;
     passwordSetup.hidden=true;
@@ -253,17 +256,20 @@ document.getElementById("addGuestBtn").addEventListener("click",async()=>{
 
 async function loadGuests(){
   if(!sb)return;
+  const version=++guestLoadVersion;
 
   const {data,error}=await sb
     .from("guests")
     .select("id,name,invite_token,invitation_url,active,reservation_number,table_number,seat_number,rsvp_status,rsvp_note,rsvp_responded_at")
     .order("name");
 
+  if(version!==guestLoadVersion)return;
   if(error){
     status.textContent=error.message;
     return;
   }
 
+  adminSeating.update(data);
   const box=document.getElementById("guestList");
   box.innerHTML="";
 
